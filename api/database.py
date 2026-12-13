@@ -9,7 +9,11 @@ from sqlalchemy.orm import DeclarativeBase
 
 from api.config import settings
 
-engine = create_async_engine(settings.database_url, echo=False)
+engine = create_async_engine(
+    settings.database_url,
+    echo=False,
+    hide_parameters=True,  # keep reviewed source code out of error logs
+)
 async_session = async_sessionmaker(engine, expire_on_commit=False)
 
 
