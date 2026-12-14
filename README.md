@@ -2,13 +2,15 @@
 
 An open-source LLM fine-tuned on real human code reviews from GitHub (10–15K Python samples filtered from a 355K-row dataset), shipped as a GitHub App that auto-reviews pull requests. The system is built end to end: raw HuggingFace dataset → QLoRA adapter → FastAPI webhook service → Docker image → Helm chart → GitHub Actions CI/CD. The parts that didn't work are documented too, because that's where most of the learning was.
 
-Current state: training and the API are verified end-to-end on a real PR (Colab T4). The Helm deployment is verified in dry-run mode on a local `kind` cluster, not yet on a GPU cluster. Model quality is still being iterated on (v3 training in progress).
+The goal was to build and understand the whole pipeline, not to produce a state-of-the-art review model.
+
+Current state: training and the API are verified end-to-end on a real PR (Colab T4). The Helm deployment is verified in dry-run mode on a local `kind` cluster, not yet on a GPU cluster. Training stopped at v2; v3 is designed but was not run.
 
 An example from the v2 evaluation set, on a PR that hardcoded an API key in source:
 
 > I would strongly advise against using a hardcoded API key... use environment variables or other secure storage mechanisms.
 
-Reliability across runs is the open problem. See [Results so far](#results-so-far).
+That isn't typical of every run: the same case passes on some runs and fails on others. See [Results](#results).
 
 ## How it works
 
@@ -18,15 +20,15 @@ Three layers, each independently deployable:
 2. **Backend** (FastAPI + PostgreSQL) — GitHub webhook → HMAC verify → fetch before/after code → model inference → post review comments → save history
 3. **Deployment** (Docker + Helm + GitHub Actions) — multi-stage CUDA image, Bitnami PostgreSQL subchart, GPU resource requests, CI builds and pushes to GHCR
 
-## Results so far
+## Results
 
 | Version | Training config | Eval score | Key finding |
 |---|---|---|---|
 | **v1** | 1 epoch, 10K samples, vanilla HF + PEFT + TRL | 1/3 on hand-picked tests | Identifies some patterns; misses security issues |
 | **v2** | 2 epochs, 15K samples, **Unsloth** (~2× speedup) | ~3/10 on expanded 10-case set, unstable | Validation loss flat after epoch 1 — more epochs ≠ better |
-| **v3** (in progress) | 1 epoch, 15K positive-only samples | TBD | Hypothesis: removing `is_negative=True` (25% of data) will reduce "no issues found" bias |
+| **v3** (not run) | 1 epoch, 15K positive-only samples | — | Hypothesis: removing `is_negative=True` (25% of data) would reduce "no issues found" bias |
 
-Two things came out of the v2 evaluation. First, the model was systematically biased toward saying "no issues found", because 25% of the training data was negative examples. v3 tests whether dropping those helps. Second, some of the eval cases were unfair: SQL injection is 0.37% of the data and N+1 queries 0.01%, so the model was never really taught those patterns. The eval is now split into *fair* (well-represented) and *stretch* (under-represented) buckets so the score actually means something.
+Two things came out of the v2 evaluation. First, the model was biased toward saying "no issues found". The likely cause is that 25% of the training data was negative examples; v3 is set up in the training config to test that by dropping them. Second, some of the eval cases were unfair: SQL injection is 0.37% of the data and N+1 queries 0.01%, so the model was never really taught those patterns. The eval is now split into *fair* (well-represented) and *stretch* (under-represented) buckets so the score actually means something.
 
 ## Tech stack
 
@@ -78,6 +80,13 @@ curl localhost:8000/health
 
 Those placeholder values are enough to start the server. Reviewing a real PR needs real GitHub App credentials.
 
+To run the tests (no GPU, GitHub access or database server needed):
+
+```bash
+pip install pytest
+pytest tests/
+```
+
 Running with the model needs Linux and an NVIDIA GPU, because 4-bit `bitsandbytes` requires CUDA. The notebooks run on Colab:
 
 | Notebook | Purpose |
@@ -113,7 +122,7 @@ The cluster needs the NVIDIA device plugin. Configuration is via environment var
 ## Known limitations
 
 - The `/reviews` endpoint has no authentication yet, so only `/webhook` should be exposed publicly. Review history, including before/after file contents, is stored with no automatic deletion, and logs should be treated as sensitive when reviewing private repos.
-- Model quality is still the main constraint: v2 output is unstable across runs, and v3 is testing whether dropping negative examples reduces the "no issues found" bias.
+- Model quality is the main constraint: v2 scores about 3/10 and its output is unstable across runs. The next experiment would be v3, with each eval case run several times so the scores can be compared.
 
 ## License
 
