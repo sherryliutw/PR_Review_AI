@@ -9,7 +9,7 @@ import logging
 from sqlalchemy import select
 
 from api.database import async_session
-from api.diff_parser import extract_before_after
+from api.diff_parser import extract_before_after, first_changed_line
 from api.github_service import GitHubService
 from api.model_service import model_service
 from api.models import Review
@@ -56,6 +56,12 @@ async def review_pipeline(
 
             file_path = file_info["filename"]
 
+            # No diff (e.g. a pure rename) means no line to attach a comment to
+            comment_line = first_changed_line(file_info.get("patch", ""))
+            if comment_line is None:
+                logger.debug("Skipping %s (no diff)", file_path)
+                continue
+
             # Fetch before/after code
             before_code, after_code = await extract_before_after(
                 github, token, repo_full_name, base_sha, head_sha, file_info
@@ -78,7 +84,7 @@ async def review_pipeline(
             review_comments.append({
                 "path": file_path,
                 "body": review_text,
-                "line": 1,
+                "line": comment_line,
             })
 
             # Persist to database

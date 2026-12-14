@@ -6,9 +6,11 @@ import pytest
 
 from api import pipeline
 from api.database import Base, close_db, engine, init_db
-from api.diff_parser import extract_before_after
+from api.diff_parser import extract_before_after, first_changed_line
 
 CODE = "SOURCE_LINE = 1\n" * 10
+PATCH = "@@ -4,3 +4,4 @@ def f():\n a\n b\n+c\n d"
+MODIFIED = {"filename": "a.py", "status": "modified", "patch": PATCH}
 
 
 @pytest.fixture
@@ -58,17 +60,34 @@ def test_extract_before_after(file_info, before, fetched):
     assert paths == [*fetched, "a.py"]
 
 
+@pytest.mark.parametrize(
+    ("patch", "line"),
+    [
+        (PATCH, 6),
+        ("@@ -0,0 +1,2 @@\n+a\n+b", 1),
+        ("@@ -10,3 +10,3 @@\n a\n-old\n+new\n c", 11),
+        ("@@ -10,3 +10,2 @@\n a\n-old\n c", 10),
+        ("@@ -1,2 +1 @@\n a\n-b\n@@ -20,2 +19,3 @@\n x\n+y\n z", 20),
+        ("", None),
+    ],
+    ids=["added", "new-file", "replaced", "deleted", "second-hunk", "no-patch"],
+)
+def test_first_changed_line(patch, line):
+    assert first_changed_line(patch) == line
+
+
 def test_posts_and_saves_review(github, monkeypatch):
     monkeypatch.setattr(pipeline.model_service, "review", lambda *_: "Close the file.")
     github.get_pr_files.return_value = [
-        {"filename": "a.py", "status": "modified"},
+        MODIFIED,
         {"filename": "gone.py", "status": "removed"},
+        {"filename": "moved.py", "status": "renamed", "previous_filename": "b.py"},
     ]
     saved = run_review()
 
     github.post_review.assert_awaited_once()
     comments = github.post_review.await_args.args[-1]
-    assert [(c["path"], c["body"]) for c in comments] == [("a.py", "Close the file.")]
+    assert comments == [{"path": "a.py", "body": "Close the file.", "line": 6}]
     assert [(r["file_path"], r["review_comment"]) for r in saved] == [
         ("a.py", "Close the file.")
     ]
@@ -82,14 +101,14 @@ def test_posts_nothing_for_short_files_or_clean_reviews(
 ):
     monkeypatch.setattr(pipeline.model_service, "review", lambda *_: review)
     github.get_file_content.return_value = code
-    github.get_pr_files.return_value = [{"filename": "a.py", "status": "modified"}]
+    github.get_pr_files.return_value = [MODIFIED]
 
     assert run_review() == []
     github.post_review.assert_not_awaited()
 
 
 def test_database_errors_do_not_log_source_code(github, caplog):
-    github.get_pr_files.return_value = [{"filename": "a.py", "status": "modified"}]
+    github.get_pr_files.return_value = [MODIFIED]
     with caplog.at_level(logging.INFO):
         run_review(create_tables=False)
 
