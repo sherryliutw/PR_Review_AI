@@ -36,10 +36,10 @@ jobs:
           pip install -r api/requirements.txt
 
       - name: Lint with ruff
-        run: ruff check api/ training/
+        run: ruff check api/ training/ tests/
 
       - name: Run tests
-        run: pytest tests/ -v --tb=short || true  # tests dir may not exist yet
+        run: pytest tests/ -v --tb=short
 
   # ---------- Build & Push Docker Image ----------
   build:
