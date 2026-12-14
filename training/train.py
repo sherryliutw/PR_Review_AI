@@ -18,6 +18,7 @@ from pathlib import Path
 # most of the speedup. See docs/v2_evaluation.md for context.
 import unsloth  # noqa: F401  (import-for-side-effects)
 
+# isort: split
 from trl import SFTConfig, SFTTrainer
 
 from training.config import (
@@ -63,7 +64,7 @@ def find_last_checkpoint() -> str | None:
         return None
 
     # Sort by step number (checkpoint-100, checkpoint-200, etc.)
-    latest = sorted(checkpoints, key=lambda x: int(x.split("-")[-1]))[-1]
+    latest = max(checkpoints, key=lambda x: int(x.split("-")[-1]))
     checkpoint_path = os.path.join(CHECKPOINT_DIR, latest)
     return checkpoint_path
 

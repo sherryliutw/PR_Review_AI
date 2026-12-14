@@ -61,13 +61,13 @@ def install_dependencies() -> None:
     # got resolved — critical for locking the commit SHA later.
     try:
         import transformers, trl, peft  # noqa
-        import unsloth  # noqa
+        import unsloth
         print(
             f"   unsloth={unsloth.__version__}, "
             f"transformers={transformers.__version__}, "
             f"trl={trl.__version__}, peft={peft.__version__}"
         )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  (version echo is best-effort)
         print(f"   ⚠️  Could not print resolved versions: {e}")
 
 
@@ -128,10 +128,7 @@ def detect_gpu() -> dict:
     if "A100" in gpu_name:
         precision = "bf16"
         batch_size = 8
-    elif "V100" in gpu_name:
-        precision = "fp16"
-        batch_size = 4
-    elif "T4" in gpu_name:
+    elif "V100" in gpu_name or "T4" in gpu_name:
         precision = "fp16"
         batch_size = 4
     elif "L4" in gpu_name:
